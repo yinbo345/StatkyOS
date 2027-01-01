@@ -1,0 +1,3 @@
+src-tauri/target/
+build.log
+check.log

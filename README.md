@@ -83,6 +83,17 @@ node tools/launch-check.js --persist
 
 Prism 合成器新增：双击窗口标题栏最大化/还原（带缓动缩放过渡，内容按比例放大，再次双击恢复原位置）、`Alt+Tab` / `Alt+Shift+Tab` 循环切换可见窗口并显示带淡入淡出的切换浮层、`Alt+F4` 关闭当前窗口、`Win+D` 最小化/恢复全部窗口、`Win+L` 锁屏。控制中心、开始菜单、任务栏右键菜单、网络浮层都有弹出过渡；通知会以右下角 Toast 滑入并在约 2 秒后自动淡出；锁屏有暗化淡入。弹层复用窗口帧缓存后会主动失效 `frameOwner`，避免弹出层关闭后窗口内容残留。
 
+## 宿主机文件传输
+
+宿主机端提供 Tauri 2 桌面应用 `tools/StatkyTransfer.exe`（源码在 `tools/StatkyTransfer`）。双击运行或把文件夹拖到 `tools/发送文件到StatkyOS.bat` 上即可，无需手动开命令行窗口。应用会自动在 `0.0.0.0:8765` 启动传输服务，显示虚拟机地址 `http://10.0.2.2:8765`、局域网地址、待发送文件列表和实时请求日志；支持拖拽切换共享文件夹、修改端口、启动/停止服务。
+
+```powershell
+./tools/build-transfer.ps1          # 重新构建 Tauri 应用并复制到 tools/StatkyTransfer.exe
+./tools/start-transfer.ps1 -Folder 'D:\share' -Port 8765
+```
+
+在 StatkyOS 中打开 工具 → 传输 → 刷新，选择文件即可分块下载。HTTP 接口保持兼容：`/list` 返回 `id|size|文件名`，`/get?id=N&off=X&len=Y` 返回文件分片（单次最多 256 KiB）。
+
 ## VMware 测试版
 
 构建后运行 `./tools/vmware.ps1 -Name Statky-Lab -Samples`，打开 `build/Statky-Lab/Statky-Lab.vmx`。新建的个人卷含 ClickLab.stx、probe.elf、statbox.elf 和 Readme.txt。运行 `node tools/launch-check.js --persist` 对两块盘的副本写入目录并冷启动，检查目录记录、活动监视器和三个样例。旧版已损坏的卷不会自动修复或覆盖。
