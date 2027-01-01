@@ -308,6 +308,9 @@ typedef struct {
     // Self-drawn title strip: x offset from which the strip drags the window.
     // Zero keeps the compositor's legacy behaviour.
     unsigned styleDrag[TASK_SLOTS];
+    // Incremented when /CursorConfig.txt is written so the compositor can
+    // refresh cursor settings without polling the filesystem.
+    unsigned cursorGen;
 } Stats;
 typedef struct {
     unsigned year,month,day,hour,minute,second,weekday;

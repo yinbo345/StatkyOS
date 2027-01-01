@@ -20,6 +20,28 @@ typedef struct {
 static CfAni cf_cur;
 static u32 cf_pix[256*256];
 static u8 cf_raw[280000];
+// Whole-file cache for the active cursor role.  A Windows cursor/ANI file is
+// at most ~1.2 MiB; without this, every animation frame re-read the DIB from
+// the IDE disk.  Files above CF_FILE_MAX fall back to the old disk path.
+#define CF_FILE_MAX (1280*1024)
+static u8 cf_file[CF_FILE_MAX];
+static int cf_fileReady,cf_fileInode,cf_fileSize;
+static void cf_file_forget(void){cf_fileReady=0;cf_fileInode=-1;cf_fileSize=0;}
+static void cf_file_load(u32 inode,u32 size){
+    if(cf_fileReady && cf_fileInode==(int)inode && cf_fileSize==(int)size)return;
+    cf_fileReady=0;cf_fileInode=(int)inode;cf_fileSize=(int)size;
+    if(size>CF_FILE_MAX)return;
+    if(cc_read_at(inode,0,cf_file,size)==(int)size)cf_fileReady=1;
+}
+static int cf_pread(u32 inode,u32 off,void *dst,u32 n){
+    if(cf_fileReady && (int)inode==cf_fileInode && off<=(u32)cf_fileSize && n<=(u32)cf_fileSize-off){
+        const u8 *s=cf_file+off;u8 *d=(u8*)dst;
+        for(u32 i=0;i<n;i++)d[i]=s[i];
+        return (int)n;
+    }
+    return cc_read_at(inode,off,dst,n);
+}
+
 static u32 cf_le32(const u8 *p){return (u32)p[0]|((u32)p[1]<<8)|((u32)p[2]<<16)|((u32)p[3]<<24);}
 static int cf_le16(const u8 *p){return (int)((u32)p[0]|((u32)p[1]<<8));}
 static int cf_has(const char *s,const char *t){
@@ -71,11 +93,14 @@ static void cf_scan(void){
         cf_files[r].inode=e->inode;cf_files[r].size=e->size;cf_files[r].kind=(u8)kind;
     }
 }
-static void cf_invalidate(void){cf_cur.active=0;cf_cur.w=0;}// Poll the configuration file about once a second.  Returns 1 when the theme
-// or the display size changed so the caller can repaint the pointer.
-static int cf_poll(unsigned now){
-    if(cf_initDone && (unsigned)(now-cf_lastPoll)<100)return 0;
-    cf_lastPoll=now;
+static void cf_invalidate(void){cf_cur.active=0;cf_cur.w=0;cf_file_forget();}
+static unsigned cf_lastGen;
+// Reload the configuration only when the kernel reports a write to
+// /CursorConfig.txt.  This keeps theme switches instant without polling disk.
+static int cf_poll(unsigned now,unsigned gen){
+    (void)now;
+    if(cf_initDone && gen==cf_lastGen)return 0;
+    cf_lastGen=gen;
     char path[64];int size=48;
     if(cc_read_config(path,sizeof path,&size)<0){path[0]=0;size=48;}
     if(cf_initDone && size==cf_size && cc_ieq(path,cf_theme))return 0;
@@ -90,7 +115,7 @@ static int cf_poll(unsigned now){
 static int cf_cur_header(u32 inode,u32 base,u32 span,int *w,int *h,int *hx,int *hy,u32 *dibOff){
     if(span<22)return -1;
     u32 hdrN=6+16*8;if(hdrN>span)hdrN=span;if(hdrN>sizeof cf_raw)hdrN=sizeof cf_raw;
-    if(cc_read_at(inode,base,cf_raw,hdrN)!=(int)hdrN)return -2;
+    if(cf_pread(inode,base,cf_raw,hdrN)!=(int)hdrN)return -2;
     if(cf_le16(cf_raw)!=0)return -3;
     int typ=cf_le16(cf_raw+2),cnt=cf_le16(cf_raw+4);
     if((typ!=1 && typ!=2) || cnt<1)return -4;
@@ -102,7 +127,7 @@ static int cf_cur_header(u32 inode,u32 base,u32 span,int *w,int *h,int *hx,int *
         u32 bytes=cf_le32(e+8),off=cf_le32(e+12);
         if(ew<1 || ew>256 || eh<1 || eh>256)continue;
         if(off+40>span || bytes<40)continue;
-        u8 dh[40];if(cc_read_at(inode,base+off,dh,40)!=40)continue;
+        u8 dh[40];if(cf_pread(inode,base+off,dh,40)!=40)continue;
         u32 bi=cf_le32(dh);int bpp=cf_le16(dh+14);
         if(bi<40 || bi>256 || (bpp!=32 && bpp!=24))continue;
         int area=ew*eh;
@@ -117,7 +142,7 @@ static int cf_show_frame(u32 inode,u32 base,u32 span,unsigned now){
     int w=0,h=0,hx=0,hy=0;u32 dib=0;
     int hr=cf_cur_header(inode,base,span,&w,&h,&hx,&hy,&dib);
     if(hr<0)return -30+hr;
-    u8 dh[40];if(cc_read_at(inode,dib,dh,40)!=40)return -11;
+    u8 dh[40];if(cf_pread(inode,dib,dh,40)!=40)return -11;
     int bpp=cf_le16(dh+14);
     if(bpp!=32 && bpp!=24)return -12; 
     int rowB=bpp==32?w*4:((w*3+3)&~3);
@@ -127,11 +152,11 @@ static int cf_show_frame(u32 inode,u32 base,u32 span,unsigned now){
     int hasMask=dib+40+dataN+maskN<=base+span;
     if(dataN+maskN>(u32)sizeof cf_raw)return -13;
     if(hasMask){
-        if(cc_read_at(inode,dib+40,cf_raw,dataN+maskN)!=(int)(dataN+maskN))return -14;
+        if(cf_pread(inode,dib+40,cf_raw,dataN+maskN)!=(int)(dataN+maskN))return -14;
     }else{
         maskN=0;
         if(dataN>(u32)sizeof cf_raw)return -13;
-        if(cc_read_at(inode,dib+40,cf_raw,dataN)!=(int)dataN)return -14;
+        if(cf_pread(inode,dib+40,cf_raw,dataN)!=(int)dataN)return -14;
     }
     int hasAlpha=0;
     if(bpp==32){
@@ -169,37 +194,37 @@ static void cf_save_u32(const u8 *p,int n,int *out){
 }
 static int cf_parse_ani(u32 inode,u32 fileSize,unsigned now){
     u8 h[12];
-    if(fileSize<12 || cc_read_at(inode,0,h,12)!=12)return -1;
+    if(fileSize<12 || cf_pread(inode,0,h,12)!=12)return -1;
     if(h[0]!='R'||h[1]!='I'||h[2]!='F'||h[3]!='F'||h[8]!='A'||h[9]!='C'||h[10]!='O'||h[11]!='N')return -1;
     int nFrames=0,nSteps=0,defRate=10,haveRate=0,haveSeq=0;
     cf_cur.nIcons=0;cf_cur.nFrames=0;cf_cur.nSteps=0;
     u32 pos=12;
     while(pos+8<=fileSize){
         u8 ch[8];
-        if(cc_read_at(inode,pos,ch,8)!=8)break;
+        if(cf_pread(inode,pos,ch,8)!=8)break;
         u32 sz=cf_le32(ch+4);
         if(sz>fileSize-pos-8)sz=fileSize-pos-8;
         if(ch[0]=='a'&&ch[1]=='n'&&ch[2]=='i'&&ch[3]=='h'&&sz>=36){
-            u8 a[36];if(cc_read_at(inode,pos+8,a,36)==36){
+            u8 a[36];if(cf_pread(inode,pos+8,a,36)==36){
                 nFrames=(int)cf_le32(a+4);nSteps=(int)cf_le32(a+8);defRate=(int)cf_le32(a+28);
             }
         }else if(ch[0]=='r'&&ch[1]=='a'&&ch[2]=='t'&&ch[3]=='e'&&sz>=4){
             int n=(int)(sz/4);if(n>64)n=64;
             u8 r[256];if(n*4>(int)sizeof r)n=(int)(sizeof r/4);
-            if(cc_read_at(inode,pos+8,r,(u32)n*4)==n*4)cf_save_u32(r,n,cf_cur.rate);
+            if(cf_pread(inode,pos+8,r,(u32)n*4)==n*4)cf_save_u32(r,n,cf_cur.rate);
             haveRate=n;
         }else if(ch[0]=='s'&&ch[1]=='e'&&ch[2]=='q'&&ch[3]==' '&&sz>=4){
             int n=(int)(sz/4);if(n>64)n=64;
             u8 q[256];if(n*4>(int)sizeof q)n=(int)(sizeof q/4);
-            if(cc_read_at(inode,pos+8,q,(u32)n*4)==n*4)cf_save_u32(q,n,cf_cur.seq);
+            if(cf_pread(inode,pos+8,q,(u32)n*4)==n*4)cf_save_u32(q,n,cf_cur.seq);
             haveSeq=n;
         }else if(ch[0]=='L'&&ch[1]=='I'&&ch[2]=='S'&&ch[3]=='T'&&sz>=4){
             u8 lt[4];
-            if(cc_read_at(inode,pos+8,lt,4)==4 && lt[0]=='f'&&lt[1]=='r'&&lt[2]=='a'&&lt[3]=='m'){
+            if(cf_pread(inode,pos+8,lt,4)==4 && lt[0]=='f'&&lt[1]=='r'&&lt[2]=='a'&&lt[3]=='m'){
                 u32 sub=pos+12,end=pos+8+sz;
                 while(sub+8<=end && cf_cur.nIcons<64){
                     u8 sh[8];
-                    if(cc_read_at(inode,sub,sh,8)!=8)break;
+                    if(cf_pread(inode,sub,sh,8)!=8)break;
                     u32 ssz=cf_le32(sh+4);
                     if(ssz>end-sub-8)ssz=end-sub-8;
                     if(sh[0]=='i'&&sh[1]=='c'&&sh[2]=='o'&&sh[3]=='n'){
@@ -249,6 +274,7 @@ static int cf_prepare(int role,unsigned now){
     }
     cf_cur.active=1;cf_cur.inode=f->inode;cf_cur.kind=f->kind;
     cf_cur.w=cf_cur.h=0;cf_cur.nFrames=cf_cur.nSteps=cf_cur.nIcons=0;cf_cur.step=0;cf_cur.frameAt=now;
+    cf_file_load(f->inode,f->size);
     int rc=f->kind==1?cf_parse_cur(f->inode,f->size,now):cf_parse_ani(f->inode,f->size,now);
     if(rc<0){cf_cur.active=0;cf_cur.w=0;return 0;}
     return cf_cur.w>0;

@@ -241,7 +241,8 @@ $mods+=,@("$PWD/build/dynmain.elf",'/Linux/bin/dynmain.elf')
 $mods+=,@("$PWD/build/libstatky.so",'/Linux/lib/libstatky.so')
 # Windows mouse pointer themes: every .cur/.ani in the sample pack ships as a
 # normal theme folder under /System/Cursors so Settings/Prism can load it.
-$cursorPack = Join-Path $PSScriptRoot 'cursor_src\鼠标指针'`nif (!(Test-Path -LiteralPath $cursorPack)) { $cursorPack = Join-Path (Split-Path $PSScriptRoot -Parent) 'cursor_src\鼠标指针' }
+$cursorPack = Join-Path $PSScriptRoot 'cursor_src\鼠标指针'
+if (!(Test-Path -LiteralPath $cursorPack)) { $cursorPack = Join-Path (Split-Path $PSScriptRoot -Parent) 'cursor_src\鼠标指针' }
 if (Test-Path -LiteralPath $cursorPack) {
     # Ship the full Windows 17-role pointer set; Settings/Prism maps every role.
     foreach ($cf in Get-ChildItem -LiteralPath $cursorPack -File | Where-Object { $_.Extension -match '^\.(ani|cur)$' }) {

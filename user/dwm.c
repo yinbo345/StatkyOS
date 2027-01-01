@@ -2036,7 +2036,7 @@ void app(void){
     for(;;){
         call(QUERY,(u32)&st);
         {
-            int cfgChanged=cf_poll(st.uptime);
+            int cfgChanged=cf_poll(st.uptime,st.cursorGen);
             if(!refresh && curOn && (cfgChanged || cf_anim_due(st.uptime))){
                 cursor(0);cursor(1);show_cursor(mx,my);
             }

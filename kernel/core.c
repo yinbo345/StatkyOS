@@ -111,6 +111,7 @@ void *memcpy(void *d,const void *s,unsigned n){
     return d;
 }
 static Stats stats;
+static u32 cursorCfgNode;
 extern unsigned load_error;
 // 1 = file missing, 2 = image is not a valid PE module.
 // Internet clock: UTC at ticks=0 (0 until the NTP sync succeeds).
@@ -1171,6 +1172,10 @@ static int syscall(Task *p,unsigned op,u32 a,Frame *f){
         if(!can_perm(r->vol,r->inode,FM_WRITE)){r->result=-5;logline("Permission denied: FS write");return 0;}
         if(r->offset)r->result=fs_write_at(r->vol,r->inode,r->offset,r->data,r->size);
         else r->result=fs_write(r->vol,r->inode,r->data,r->size);
+        if(r->result>=0){
+            if(!cursorCfgNode)fs_lookup(0,"/CursorConfig.txt",&cursorCfgNode);
+            if(cursorCfgNode && r->inode==cursorCfgNode)stats.cursorGen++;
+        }
         return 0;
     }
     case FSMKDIR:{
