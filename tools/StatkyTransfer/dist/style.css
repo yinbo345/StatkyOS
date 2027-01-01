@@ -294,6 +294,8 @@ label {
 .hint svg { width: 15px; height: 15px; flex: none; color: #8a99b0; }
 
 .share-foot .btn.primary { flex: none; height: 38px; }
+.hint.warn { color: #b45309; font-weight: 600; }
+.hint.warn svg { color: #d97706; }
 
 .address-row {
   display: grid;

@@ -62,9 +62,9 @@
             <label for="portInput">端口</label>
             <input id="portInput" type="number" min="1024" max="65535" value="8765" />
           </div>
-          <div class="hint">
+          <div class="hint" id="hintBox">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v5M12 7.8v.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-            支持 VMware NAT 与桥接网络；也可以把文件夹直接拖进窗口
+            <span id="portHint">支持 VMware NAT 与桥接网络；也可以把文件夹直接拖进窗口</span>
           </div>
           <button class="btn primary" id="btnToggle">
             <span class="btn-icon" id="toggleIcon"></span>

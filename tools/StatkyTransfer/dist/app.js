@@ -76,6 +76,16 @@ function renderStatus(snap) {
     $("portInput").value = snap.port;
   }
 
+  const hintBox = $("hintBox");
+  const portHint = $("portHint");
+  if (snap.port === 8765) {
+    hintBox.classList.remove("warn");
+    portHint.textContent = "支持 VMware NAT 与桥接网络；也可以把文件夹直接拖进窗口";
+  } else {
+    hintBox.classList.add("warn");
+    portHint.textContent = "当前端口不是 8765，StatkyOS 内置传输工具默认只连接 8765";
+  }
+
   $("vmAddr").textContent = snap.vmUrl;
   $("vmAddr").parentElement.classList.toggle("off", !snap.running);
 
